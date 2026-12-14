@@ -20,3 +20,124 @@ p {
 #initBtn {
   color: red;
 }
+
+#text-main {
+  display: grid;
+  grid-template-columns: 10% 90%;
+  height: 90vh;
+  margin-top: 10px;
+  transition: 0.2s all; /* to smooth the shrinking/expanding of the sidebar */
+  gap: 5px;
+}
+
+#updateSidebarBtnWrapper {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-end;
+  margin: 3px;
+}
+
+#updateSidebarBtn {
+  width: 50px;
+  aspect-ratio: 1/1;
+}
+
+button:hover {
+  scale: 1.1;
+  background-color: var(--hover);
+}
+
+#chat-list {
+  border: 2px solid var(--border);
+  border-radius: 10px;
+}
+
+#chat-main {
+  border: 2px solid var(--border);
+  border-left: 0px solid black !important;
+  border-radius: 10px;
+}
+
+.main {
+  background-color: var(--main);
+}
+
+:root {
+}
+
+button {
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  background-color: var(--main);
+  color: var(--sub);
+  transition: all 0.2s ease;
+}
+
+.accent,
+.accentHover {
+  background-color: var(--accent);
+  color: var(--text);
+}
+
+.accentHover:hover {
+  background-color: var(--accentHover);
+}
+
+p {
+  color: var(--sub);
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family:
+    "Inter",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  padding: 20px;
+}
+
+input {
+  background-color: var(--main);
+  color: var(--text);
+  outline: none;
+  border: 2px solid var(--border);
+}
+
+.flex {
+  gap: 5px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.column {
+  flex-direction: column;
+}
+
+.row {
+  flex-direction: row;
+}
+
+label {
+  color: var(--text);
+  display: flex;
+  justify-content: center;
+  text-align: center;
+}
+
+.popup {
+  width: 90vw;
+  height: 90vh;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  background-color: var(--bg);
+  border: 2px solid var(--accent);
+  border-radius: 100px;
+}

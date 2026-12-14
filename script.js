@@ -353,7 +353,6 @@ async function censorChunk(c, totalChunks, totalFiles) {
   };
   try {
     const raw = await server({ chunk: c.chunk, models: MODELS_TO_USE }, 1);
-    chunksCensored += 1;
     let piis = (raw.pii || []).sort((a, b) => b.text.length - a.text.length);
     let censoredChunk = c.chunk;
     const i = c.i;
@@ -362,7 +361,7 @@ async function censorChunk(c, totalChunks, totalFiles) {
       // so what you want to do - for each type of PII, assign each unique text for it a number
       let number = 1;
       if (!pii.type) pii.type = "UNSPECIFIED_TYPE";
-      if (pii.type.toUpperCase().includes("OTHER")) pii.type = pii.type.replace("OTHER (", "").replace(")", "");
+      if (pii.type.toUpperCase().includes("OTHER (")) pii.type = pii.type.toUpperCase().replace("OTHER (", "").replace(")", "");
       if (!numbers[pii.type.toUpperCase()]) {
         numbers[pii.type.toUpperCase()] = [{ name: pii.text.toUpperCase(), number: 1 }];
       } else {
@@ -399,6 +398,7 @@ async function censorChunk(c, totalChunks, totalFiles) {
     if (!newFiles[c.name]) newFiles[c.name] = [];
     newFiles[c.name][i + 1] = censoredChunk;
     newFiles[c.name][0] = date + "," + c.lastModified + "," + c.uuid;
+    chunksCensored += 1;
     updateDisplay();
   } catch (err) {
     //chunksCensored -= 1;
@@ -501,7 +501,7 @@ async function censor() {
 
     formattedFiles.push({ content: chunks.slice(1).join("\n\n"), date: d, uuid });
     fData[name] = { name, uuid, lastModified: Number(split[1]), date: d };
-    uuidMap[uuid] = name;
+    uuidMap[uuid] = { name, date: d };
   }
   await writeSettings("files", fData);
   await writeSettings("uuidMap", uuidMap);
@@ -516,6 +516,9 @@ async function censor() {
 
 const forbiddenEntries = ["SETTINGS.JSON", "SUMMARIES.JSON"];
 
+let filesSummarized = 0;
+let totalFiles = 0;
+
 async function summarizeFile(file, date, name) {
   if (!name) {
     console.warn("No name!");
@@ -524,6 +527,8 @@ async function summarizeFile(file, date, name) {
   if (forbiddenEntries.includes(name)) return;
   const response = await server({ entry: file, models: MODELS_TO_USE }, 2);
   response.date = date;
+  filesSummarized += 1;
+  get("censoringStatus").textContent = filesSummarized + " / " + totalFiles + " files summarized";
   return response;
 }
 
@@ -536,17 +541,26 @@ async function summarizeBatch(fileSet) {
 }
 
 async function summarizeAll() {
+  filesSummarized = 0;
   console.log("summarizing");
+  inputContents = await readDir(input);
   outputContents = await readDir(output);
-  const files = shuffle(Object.values(outputContents.files).filter((v) => !forbiddenEntries.includes(v.name)));
+  const files = shuffle(
+    Object.values(outputContents.files)
+      .filter((v) => !forbiddenEntries.includes(v.name))
+      .filter((v) => {
+        return inputContents.files[uuidMap[v.name.replace(".md", "")].name];
+      }),
+  );
   const batchSize = 5;
   let summaries = [];
   console.log(files.length, files);
+  totalFiles = files.length;
   for (let i = 0; i < files.length; i += batchSize) {
-    const batch = files.slice(i, i + batchSize).map((f) => ({ content: f.content, name: f.name, date: uuidMap[f.name.replace(".md", "")] }));
+    const batch = files.slice(i, i + batchSize).map((f) => ({ content: f.content, name: f.name, date: uuidMap[f.name.replace(".md", "")].date }));
     console.log(files + " and " + batch);
     for (let f of batch) {
-      f = { content: f, date: uuidMap[f.name.replace(".md", "")] };
+      f = { content: f, date: uuidMap[f.name.replace(".md", "")].date };
     }
     const raw = await summarizeBatch(batch);
 
@@ -562,7 +576,7 @@ async function summarizeAll() {
   summaries = summaries.sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).map((v) => v.content);
   console.log("new summaries");
   console.log(summaries);
-  writeSettings("summaries", summaries, null, "SUMMARIES.JSON");
+  writeFile(output, "SUMMARIES.JSON", JSON.stringify({ summaries }));
 }
 
 async function runStages1And2() {
@@ -574,9 +588,165 @@ async function runStages1And2() {
   get("censorFiles").style.backgroundColor = "green";
   setTimeout(() => {
     get("censorFiles").textContent = "Scan, Censor, and Summarize";
-    get("censorFiles").style.background = "white";
+    get("censorFiles").style.background = getStyle("--accent");
   }, 2500);
 }
+
+//#endregion
+//////////////////////////
+// HTML & CHAT HANDLERS //
+//////////////////////////
+//#region HTML & Chat Handlers
+
+let sidebarOpen = true;
+
+function updateSidebar() {
+  sidebarOpen = !sidebarOpen;
+  get("text-main").style.gridTemplateColumns = sidebarOpen ? "10% 90%" : "100px calc(100% - 100px)";
+  get("updateSidebarBtn").textContent = sidebarOpen ? "<" : ">";
+}
+
+function getStyle(name, el = document.documentElement) {
+  return getComputedStyle(el)
+    .getPropertyValue(name.startsWith("--") ? name : "--" + name)
+    .trim();
+}
+
+function setStyle(name, value, el = document.documentElement) {
+  el.style.setProperty(name.startsWith("--") ? name : "--" + name, value);
+}
+
+function showPopup(name) {
+  if (!name) return;
+  get(name + "Popup").style.display = "flex";
+}
+
+function closePopup() {
+  for (const popup of document.querySelectorAll(".popup")) {
+    popup.style.display = "none";
+  }
+}
+
+// prettier-ignore
+const themes = {
+  // this list of colors is ai generated, because I can't create good color palletes for the life of me
+  // however, the descriptions are entirely written by me
+  "Slate Charcoal": { description: "Dark tones with a cool blue accent.", name: "Slate Charcoal", short: "slate", bg: "#121214", main: "#1e1e22", hover: "#2a2a30", accent: "#3b82f6", accentHover: "#2563eb", sub: "#9ca3af", text: "#f3f4f6", border: "#2a2a30" },
+  "Velvet Dusk": { description: "Purple tints with a light magenta accent.", name: "Velvet Dusk", short: "velvet", bg: "#13111c", main: "#1f1b2e", hover: "#2c2640", accent: "#a855f7", accentHover: "#9333ea", sub: "#a59eb8", text: "#f5f3ff", border: "#2c2640" },
+  "Deep Abyss": { description: "Blue-themed background, with lighter, standout accents.", name: "Deep Abyss", short: "abyss", bg: "#0b111a", main: "#141e2e", hover: "#1e2c42", accent: "#38bdf8", accentHover: "#0ea5e9", sub: "#8ca0b8", text: "#f0f6fc", border: "#1e2c42" },
+  "Ember Charcoal": { description: "Tinted theme with bright orange accents.", name: "Ember Charcoal", short: "ember", bg: "#141211", main: "#211d1b", hover: "#2e2825", accent: "#f59e0b", accentHover: "#d97706", sub: "#a69b95", text: "#faf7f5", border: "#2e2825" },
+  "Crisp Paper": { description: "Light paper theme, with bright white colors.", name: "Crisp Paper", short: "paper", bg: "#f1f5f9", main: "#ffffff", hover: "#e2e8f0", accent: "#7dd3fc", accentHover: "#38bdf8", sub: "#475569", text: "#111827", border: "#cbd5e1" },
+};
+
+// bg
+// main
+// hover
+// accent
+// accentHover
+// sub
+// text
+// border
+
+async function setTheme(theme) {
+  // bg
+  // main
+  // hover
+  // accent
+  // accentHover
+  // sub
+  // text
+  // border
+  const selected = themes[theme];
+  if (!selected) return;
+  currentTheme = selected.name;
+  await writeSettings("theme", currentTheme);
+  for (const [k, v] of Object.entries(selected).filter((v) => v[1].startsWith("#"))) {
+    setStyle(k, v);
+  }
+}
+
+function generateThemePopup() {
+  const parent = get("themePopup");
+  parent.innerHTML = "";
+  parent.classList.add("flex", "column");
+  let content = `
+  <h1 style="font-size: 2rem;">Select a Theme</h1>
+  <div id="themePopupPreviewDiv" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;"></div>
+  <button data-popup-name="theme" class="closePopupButton" style="margin: 20px;">Close</button>
+  `;
+
+  const cardTemplate = `
+  <style>
+    #themePreview[SHORTNAME]Normal:hover {
+      scale: 1.1;
+      background-color: [HOVER] !important;
+    }
+    .themePreview[SHORTNAME]Accent:hover {
+      scale: 1.1;
+      background-color: [ACCENTHOVER] !important;
+    }
+  </style>
+  <div id="card-[NAME]" style="background-color: [BG]; border: 2px solid [BORDER]; padding: 10px; border-radius: 15px;" class="flex column">
+    <h2 style="color: [TEXT];background-color: [MAIN]; padding: 10px; border-radius: 10px;">[NAME]</h2>
+    <p style="color: [SUB];background-color: [MAIN]; padding: 10px; border-radius: 10px;">[DESC]</p>
+    <div class="flex row" style="background-color: [MAIN]; border: 2px solid [BORDER]; border-radius: 5px; padding: 12px;">
+      <button style="background-color: [MAIN]; border: 2px solid [BORDER]; color: [SUB];" id="themePreview[SHORTNAME]Normal">Normal Button</button>
+      <button style="background-color: [ACCENT]; border: 2px solid [BORDER]; color: [TEXT];" class="themePreview[SHORTNAME]Accent">Special Button</button>
+    </div>
+    <button data-theme-name="[NAME]" style="background-color: [ACCENT]; border: 2px solid [BORDER]; color: [TEXT];" class="themePreview[SHORTNAME]Accent setThemeButton">Pick this theme?</button>
+  </div>
+  `;
+
+  parent.innerHTML = content;
+
+  let previewHTML = "";
+
+  for (const theme of Object.values(themes)) {
+    const vars = [
+      { k: "[SHORTNAME]", v: "short" },
+      { k: "[HOVER]", v: "hover" },
+      { k: "[ACCENTHOVER]", v: "accentHover" },
+      { k: "[NAME]", v: "name" },
+      { k: "[BG]", v: "bg" },
+      { k: "[BORDER]", v: "border" },
+      { k: "[TEXT]", v: "text" },
+      { k: "[SUB]", v: "sub" },
+      { k: "[ACCENT]", v: "accent" },
+      { k: "[MAIN]", v: "main" },
+      { k: "[DESC]", v: "description" },
+    ];
+    let template = cardTemplate;
+    for (const v of vars) {
+      template = template.replaceAll(v.k, theme[v.v]);
+    }
+    previewHTML += template;
+  }
+
+  get("themePopupPreviewDiv").innerHTML = previewHTML;
+
+  for (const b of document.querySelectorAll(".setThemeButton")) {
+    b.addEventListener("click", () => {
+      setTheme(b.dataset.themeName);
+    });
+  }
+}
+
+generateThemePopup();
+
+for (const p of document.querySelectorAll(".popup")) {
+  p.style.display = "none";
+}
+
+for (const b of document.querySelectorAll(".closePopupButton")) {
+  b.addEventListener("click", () => {
+    closePopup(b.dataset.popupName);
+  });
+}
+
+let currentTheme;
+setTheme("Velvet Dusk");
+currentTheme = await readSettings("theme");
+setTheme(currentTheme ?? "Velvet Dusk");
 
 //#endregion
 ////////////////////
@@ -589,12 +759,21 @@ function setupEventListeners() {
     { id: "pickInputFolder", f: pickInputFolder },
     { id: "pickOutputFolder", f: pickOutputFolder },
     { id: "censorFiles", f: runStages1And2 },
+    { id: "updateSidebarBtn", f: updateSidebar },
+    { id: "changeTheme", f: showPopup, p: ["theme"] },
   ];
 
   for (const e of eventListeners) {
     if (!get(e.id) || typeof e.f !== "function") continue;
-    get(e.id).addEventListener(e?.t || "click", e.f);
-    console.log("added ", e.f, "to", e.id);
+    get(e.id).addEventListener(
+      e?.t || "click",
+      e.p
+        ? () => {
+            e.f(...e.p);
+          }
+        : e.f,
+    );
+    console.log("added ", e.f.name, "to", e.id);
   }
 }
 

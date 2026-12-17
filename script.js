@@ -9,16 +9,13 @@ async function writeSettings(k, v, arr = null, d = "SETTINGS.JSON") {
     console.warn("No output directory configured, no data is being saved!");
     return;
   }
-  if (!outputContents) outputContents = await readDir(output);
+  if (!outputContents?.files) outputContents = await readDir(output);
 
   console.log(outputContents.files[d]);
-  const jsonData = JSON.parse(outputContents?.files?.[d]?.content ?? "{}");
+  const burnerJSONData = JSON.parse(outputContents?.files?.[d]?.content ?? "{}");
+  const jsonData = structuredClone(burnerJSONData);
   if (v instanceof FileSystemDirectoryHandle) {
     setIdb(k, v);
-    return;
-  }
-  if (!jsonData && arr === null) {
-    await writeFile(output, d, JSON.stringify({ [k]: v }));
     return;
   }
   if (arr !== null) {
@@ -37,8 +34,9 @@ async function writeSettings(k, v, arr = null, d = "SETTINGS.JSON") {
 
 async function readSettings(k, d = "SETTINGS.JSON") {
   if (["inputDir", "outputDir"].includes(k)) return await getIdb(k);
+  if (!output) return undefined;
+  if (!outputContents?.files) outputContents = await readDir(output);
   if (typeof outputContents === "undefined") return undefined;
-  if (!outputContents.files) return undefined;
   console.log(outputContents.files);
   return JSON.parse(outputContents?.files?.[d]?.content ?? "{}")[k];
 }
@@ -99,9 +97,22 @@ if (!hasInit) {
       output = await readSettings("outputDir");
       await initFiles();
       if (hasInit) {
+        function update(reference, n) {
+          if (!n || typeof n !== "object") return;
+          for (const k of Object.keys(n)) {
+            reference[k] = structuredClone(n[k]);
+          }
+        }
         get("initBtn").style.display = "none";
         inputContents = input ? await readDir(input) : {};
         outputContents = output ? await readDir(output) : {};
+        dayShift = (await readSettings("dayShift")) ?? dayShift;
+        update(lastModifiedUUIDS, await readSettings("lastModifiedUUIDS"));
+        update(numbers, await readSettings("numbers"));
+        update(uuidMap, await readSettings("uuidMap"));
+        setTheme((await readSettings("theme")) ?? "Velvet Dusk");
+        await initChats();
+
         await save();
       }
     } catch (err) {
@@ -148,34 +159,14 @@ outputContents = output ? await readDir(output) : {};
 console.log(input, output);
 console.log(inputContents, outputContents);
 
-const dayShift = (await readSettings("dayShift")) || Math.floor(45 * 7 * Math.floor(Math.random() * 3 + 1)) + Math.floor(15 * Math.random());
+let dayShift = (await readSettings("dayShift")) || Math.floor(45 * 7 * Math.floor(Math.random() * 3 + 1)) + Math.floor(15 * Math.random());
 
 const lastModifiedUUIDS = (await readSettings("lastModifiedUUIDS")) ?? {}; // name: { lastModified: 17..., uuid: 34wkj... }
 
 let numbers = (await readSettings("numbers")) ?? {};
+let uuidMap = (await readSettings("uuidMap")) ?? {};
 
 await save();
-
-//#endregion
-/////////////////////////
-// DOM & HTML HANDLERS //
-/////////////////////////
-//#region DOM & HTML Handlers
-
-const list = get("chat-list");
-for (const item of Object.values((await readSettings("chat-list")) || {})) {
-  // [ { uuid: ..., display: ... } ... ]
-  const d = make("div");
-  d.dataset.uuid = item.uuid;
-  d.classList.add("chat-list-item");
-  list.append(d);
-  const h = make("h3");
-  h.textContent = item.name;
-  d.append(h);
-  const p = make("p");
-  p.textContent = item.description;
-  d.append(p);
-}
 
 //#endregion
 ////////////////////////
@@ -342,8 +333,6 @@ function shuffle(arr) {
 let chunksCensored = 0;
 
 let newFiles = {};
-
-let uuidMap = (await readSettings("uuidMap")) ?? {};
 
 async function censorChunk(c, totalChunks, totalFiles) {
   let newFiles = {};
@@ -533,6 +522,8 @@ async function summarizeFile(file, date, name) {
 }
 
 async function summarizeBatch(fileSet) {
+  console.log("from summarizeBatch");
+  console.log(fileSet);
   const promises = [];
   for (const f of fileSet) {
     promises.push(summarizeFile(f.content, f.date, f.name));
@@ -540,16 +531,22 @@ async function summarizeBatch(fileSet) {
   return await Promise.allSettled(promises);
 }
 
+console.warn(uuidMap, inputContents.files);
+
 async function summarizeAll() {
   filesSummarized = 0;
   console.log("summarizing");
   inputContents = await readDir(input);
   outputContents = await readDir(output);
+  const flatFilesForFilter = flattenDir(inputContents); // tongue twister!
   const files = shuffle(
     Object.values(outputContents.files)
       .filter((v) => !forbiddenEntries.includes(v.name))
+      .filter((v) => !v.files)
       .filter((v) => {
-        return inputContents.files[uuidMap[v.name.replace(".md", "")].name];
+        const mName = uuidMap[v.name.replace(".md", "")]?.name;
+        if (!mName) return false;
+        return flatFilesForFilter.some((v) => v.name === mName);
       }),
   );
   const batchSize = 5;
@@ -559,12 +556,15 @@ async function summarizeAll() {
   for (let i = 0; i < files.length; i += batchSize) {
     const batch = files.slice(i, i + batchSize).map((f) => ({ content: f.content, name: f.name, date: uuidMap[f.name.replace(".md", "")].date }));
     console.log(files + " and " + batch);
-    for (let f of batch) {
-      f = { content: f, date: uuidMap[f.name.replace(".md", "")].date };
+    for (let i in batch) {
+      const f = batch[i];
+      batch[i] = { content: f, date: uuidMap[f.name.replace(".md", "")].date, name: f.name.replace(".md", "") };
     }
     const raw = await summarizeBatch(batch);
+    console.log(raw, batch);
 
     for (let r of raw) {
+      console.log(r);
       r = r.value;
       const formatted = `${shiftDate(r.date, 0)} | ${r.mood} | ${r.interestingness} ${r.coolness} ${r.unusualness} ${r.fun} | ${r.themes.join(" ")} | ${r.summary.replaceAll("|", "-")}`;
       summaries.push({ content: formatted, date: r.date.replace(".md", "") });
@@ -631,11 +631,11 @@ function closePopup() {
 const themes = {
   // this list of colors is ai generated, because I can't create good color palletes for the life of me
   // however, the descriptions are entirely written by me
-  "Slate Charcoal": { description: "Dark tones with a cool blue accent.", name: "Slate Charcoal", short: "slate", bg: "#121214", main: "#1e1e22", hover: "#2a2a30", accent: "#3b82f6", accentHover: "#2563eb", sub: "#9ca3af", text: "#f3f4f6", border: "#2a2a30" },
-  "Velvet Dusk": { description: "Purple tints with a light magenta accent.", name: "Velvet Dusk", short: "velvet", bg: "#13111c", main: "#1f1b2e", hover: "#2c2640", accent: "#a855f7", accentHover: "#9333ea", sub: "#a59eb8", text: "#f5f3ff", border: "#2c2640" },
-  "Deep Abyss": { description: "Blue-themed background, with lighter, standout accents.", name: "Deep Abyss", short: "abyss", bg: "#0b111a", main: "#141e2e", hover: "#1e2c42", accent: "#38bdf8", accentHover: "#0ea5e9", sub: "#8ca0b8", text: "#f0f6fc", border: "#1e2c42" },
-  "Ember Charcoal": { description: "Tinted theme with bright orange accents.", name: "Ember Charcoal", short: "ember", bg: "#141211", main: "#211d1b", hover: "#2e2825", accent: "#f59e0b", accentHover: "#d97706", sub: "#a69b95", text: "#faf7f5", border: "#2e2825" },
-  "Crisp Paper": { description: "Light paper theme, with bright white colors.", name: "Crisp Paper", short: "paper", bg: "#f1f5f9", main: "#ffffff", hover: "#e2e8f0", accent: "#7dd3fc", accentHover: "#38bdf8", sub: "#475569", text: "#111827", border: "#cbd5e1" },
+  "Slate Charcoal": { description: "Dark tones with a cool blue accent.", name: "Slate Charcoal", short: "slate", bg: "#121214", main: "#1e1e22", submain: "#27272c", hover: "#2a2a30", accent: "#3b82f6", accentHover: "#2563eb", sub: "#9ca3af", text: "#f3f4f6", border: "#2a2a30" },
+  "Velvet Dusk": { description: "Purple tints with a light magenta accent.", name: "Velvet Dusk", short: "velvet", bg: "#13111c", main: "#1f1b2e", submain: "#28233b", hover: "#2c2640", accent: "#a855f7", accentHover: "#9333ea", sub: "#a59eb8", text: "#f5f3ff", border: "#2c2640" },
+  "Deep Abyss": { description: "Blue-themed background, with lighter, standout accents.", name: "Deep Abyss", short: "abyss", bg: "#0b111a", main: "#141e2e", submain: "#1b283d", hover: "#1e2c42", accent: "#38bdf8", accentHover: "#0ea5e9", sub: "#8ca0b8", text: "#f0f6fc", border: "#1e2c42" },
+  "Ember Charcoal": { description: "Tinted theme with bright orange accents.", name: "Ember Charcoal", short: "ember", bg: "#141211", main: "#211d1b", submain: "#2b2522", hover: "#2e2825", accent: "#f59e0b", accentHover: "#d97706", sub: "#a69b95", text: "#faf7f5", border: "#2e2825" },
+  "Crisp Paper": { description: "Light paper theme, with bright white colors.", name: "Crisp Paper", short: "paper", bg: "#f1f5f9", main: "#ffffff", submain: "#f8fafc", hover: "#e2e8f0", accent: "#7dd3fc", accentHover: "#38bdf8", sub: "#475569", text: "#111827", border: "#cbd5e1" },
 };
 
 // bg
@@ -744,9 +744,169 @@ for (const b of document.querySelectorAll(".closePopupButton")) {
 }
 
 let currentTheme;
-setTheme("Velvet Dusk");
 currentTheme = await readSettings("theme");
 setTheme(currentTheme ?? "Velvet Dusk");
+
+let chatFolder = null;
+let chatMap = {};
+
+async function initChats() {
+  chatFolder = await output.getDirectoryHandle("chats", { create: true });
+  let chatFolderContents = await readDir(chatFolder);
+  console.log(chatFolderContents.files["CONFIG.JSON"], chatFolderContents);
+  chatMap = JSON.parse(chatFolderContents.files["CONFIG.JSON"]?.content ?? "{}") ?? {}; // uuid: { uuid, name, description }
+  await writeFile(chatFolder, "CONFIG.JSON", JSON.stringify(chatMap));
+  for (const uuid of Object.keys(chatMap)) {
+    chatMap[uuid].content = JSON.parse(chatFolderContents.files[uuid + ".JSON"].content).content;
+  }
+  const list = get("chat-list");
+
+  const newChatMain = make("div");
+  newChatMain.id = "chat-list-item-newChat";
+  newChatMain.classList.add("chat-list-item");
+  list.append(newChatMain);
+  const hforChat = make("h3");
+  hforChat.textContent = "New Chat";
+  newChatMain.append(hforChat);
+  const p = make("p");
+  p.textContent = "Create a new chat about your summaries";
+  newChatMain.append(p);
+  newChatMain.addEventListener("click", () => {
+    switchChat("newChat");
+  });
+
+  newChatMain.classList.add("active");
+
+  const actualNewChatMain = make("div");
+  const h1ForNewChat = make("h1");
+  h1ForNewChat.textContent = "Make a new chat";
+  const pForNewChat = make("p");
+  pForNewChat.textContent = `Create a new chat with your Stage 3 model (currently ${MODELS_TO_USE[2][0]}). All of your summaries are automatically added.`;
+  actualNewChatMain.append(h1ForNewChat, pForNewChat);
+  actualNewChatMain.id = "chat-page-newChat";
+  actualNewChatMain.classList.add("chat-page", "flex", "column");
+  actualNewChatMain.dataset.uuid = "newChat";
+  get("chat-main").append(actualNewChatMain);
+
+  for (const item of Object.values(chatMap)) {
+    createSidebarChatItem(item.uuid);
+
+    createChatDiv(item.uuid);
+  }
+}
+
+if (hasInit) initChats();
+
+function createSidebarChatItem(uuid) {
+  const list = get("chat-list");
+  const item = structuredClone(chatMap[uuid]); // this is here so I don't have to replace all instances of item.uuid with uuid, since this code was moved from above
+  if (item.uuid === "newChat") return;
+  const d = make("div");
+  d.dataset.uuid = item.uuid;
+  d.id = "chat-list-item-" + item.uuid;
+  d.classList.add("chat-list-item");
+  list.append(d);
+  const h = make("h3");
+  h.textContent = item.name;
+  d.append(h);
+  const p = make("p");
+  p.textContent = item.description;
+  d.append(p);
+  d.addEventListener("click", () => {
+    switchChat(item.uuid);
+  });
+}
+function createChatDiv(uuid) {
+  if (!uuid) return;
+  const cd = make("div");
+  cd.innerHTML = renderChat(uuid);
+  cd.id = "chat-page-" + uuid;
+  cd.classList.add("chat-page", "flex", "column");
+  cd.dataset.uuid = uuid;
+  get("chat-main").append(cd);
+}
+
+function renderChat(uuid) {
+  const content = chatMap[uuid].content;
+  let html = "";
+  const userMsgTemplate = `
+  <div class="userMsgContainer">
+    <p class="userMsg">[CONTENT]</p>
+  </div>`;
+  const aiMsgTemplate = `
+  <div class="aiMsgContainer">
+    <p class="aiMsg">[CONTENT]</p>
+  </div>`;
+  for (const msg of content) {
+    if (msg.role === "user") {
+      html += userMsgTemplate.replace("[CONTENT]", msg.content);
+    } else {
+      html += aiMsgTemplate.replace("[CONTENT]", msg.content);
+    }
+  }
+  return html;
+}
+
+let activeChat = "newChat";
+
+for (const c of document.querySelectorAll(".chat-page")) {
+  console.log(c);
+  if (c.dataset.uuid === activeChat) continue;
+  c.style.display = "none";
+}
+
+function switchChat(uuid) {
+  activeChat = uuid;
+  for (const c of document.querySelectorAll(".chat-page")) {
+    console.log(c);
+    c.style.display = "none";
+  }
+  console.log(uuid, "chat-page-" + uuid, get("chat-page-" + uuid));
+  get("chat-page-" + uuid).style.display = "flex";
+  for (const t of document.querySelectorAll(".chat-list-item")) {
+    t.classList.remove("active");
+  }
+  get("chat-list-item-" + uuid).classList.add("active");
+}
+
+async function sendMessage() {
+  const input = get("chat-input");
+  const msg = input.value;
+  input.value = "";
+
+  if (activeChat === "newChat") {
+    const uuid = crypto.randomUUID();
+    chatMap[uuid] = {
+      uuid,
+      name: "New Chat",
+      description: "Description here!",
+      content: [
+        {
+          role: "user",
+          content: msg,
+        },
+      ],
+    };
+    activeChat = uuid;
+    console.log(await readSettings("summaries", "SUMMARIES.JSON"));
+    const resAwait = server({ models: MODELS_TO_USE, messages: [{ role: "user", content: msg }], summaries: JSON.stringify(await readSettings("summaries", "SUMMARIES.JSON")) }, 3);
+    createChatDiv(uuid);
+    createSidebarChatItem(uuid);
+    switchChat(uuid);
+    chatMap[uuid].content.push({ role: "system", content: "Thinking..." });
+    const res = await resAwait;
+    chatMap[uuid].content[1] = { role: "system", content: res };
+    await writeFile(chatFolder, uuid + ".JSON", JSON.stringify({ content: chatMap[uuid].content }));
+    await writeFile(chatFolder, "CONFIG.JSON", JSON.stringify(chatMap));
+  } else {
+    chatMap[activeChat].content.push({ role: "user", content: msg });
+    const resAwait = server({ models: MODELS_TO_USE, messages: chatMap[activeChat].content, summaries: await readSettings("summaries", "SUMMARIES.JSON") }, 3);
+    chatMap[activeChat].content.push({ role: "system", content: "Thinking..." });
+    const res = await resAwait;
+    chatMap[activeChat].content[chatMap[activeChat].content.length - 1] = { role: "system", content: res };
+    await writeFile(chatFolder, activeChat + ".JSON", chatMap);
+  }
+}
 
 //#endregion
 ////////////////////
@@ -761,6 +921,17 @@ function setupEventListeners() {
     { id: "censorFiles", f: runStages1And2 },
     { id: "updateSidebarBtn", f: updateSidebar },
     { id: "changeTheme", f: showPopup, p: ["theme"] },
+    { id: "sendMessage", f: sendMessage },
+    {
+      id: "chat-input",
+      t: "keydown",
+      f: (e) => {
+        if (e.key !== "Enter") return;
+        if (e.shiftKey) return;
+        e.preventDefault();
+        sendMessage();
+      },
+    },
   ];
 
   for (const e of eventListeners) {

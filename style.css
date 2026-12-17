@@ -11,6 +11,14 @@
 
 .chat-list-item {
   min-width: auto;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--submain);
+  width: 100%;
+}
+
+.chat-list-item.active {
+  border: 2px solid var(--accent);
 }
 
 p {
@@ -24,7 +32,9 @@ p {
 #text-main {
   display: grid;
   grid-template-columns: 10% 90%;
-  height: 90vh;
+  max-height: 85vh;
+  height: 100%;
+  width: 100%;
   margin-top: 10px;
   transition: 0.2s all; /* to smooth the shrinking/expanding of the sidebar */
   gap: 5px;
@@ -49,8 +59,12 @@ button:hover {
 }
 
 #chat-list {
+  gap: 10px;
   border: 2px solid var(--border);
   border-radius: 10px;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 10px;
 }
 
 #chat-main {
@@ -58,6 +72,66 @@ button:hover {
   border-left: 0px solid black !important;
   border-radius: 10px;
 }
+
+#chat-main-and-input-holder {
+  display: grid;
+  grid-template-rows: 90% 10%;
+  height: 100%;
+}
+
+#chat-input-wrapper {
+  background: var(--main);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: 95% 5%;
+}
+
+#sendMessage {
+  border: 2px solid var(--accent);
+}
+
+#chat-input {
+  box-sizing: border-box;
+  border-radius: 10px;
+  background-color: transparent;
+  resize: none;
+  outline: none;
+  margin: 2px;
+  margin-bottom: 0px;
+  color: var(--text);
+  height: 100%;
+  width: 100%;
+  color-scheme: light dark;
+  overflow-x: hidden;
+  border: 2px solid var(--border);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* ai styling for the scrollbar */
+
+#chat-input::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+#chat-input::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#chat-input::-webkit-scrollbar-thumb {
+  background-color: var(--main);
+  border-radius: 999px;
+}
+
+#chat-input::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--main) 80%, black);
+}
+
+#chat-input::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* end ai styling */
 
 .main {
   background-color: var(--main);
@@ -89,6 +163,18 @@ p {
   color: var(--sub);
 }
 
+h1 {
+  border: 2px solid var(--border);
+  background-color: var(--submain);
+  padding: 3px;
+  color: var(--text);
+  border-radius: 10px;
+}
+
+#updateSidebarBtn {
+  background-color: var(--submain);
+}
+
 body {
   background-color: var(--bg);
   color: var(--text);
@@ -98,6 +184,8 @@ body {
     -apple-system,
     sans-serif;
   padding: 20px;
+  height: calc(100vh - 40px);
+  margin: 0px;
 }
 
 input {
@@ -132,6 +220,7 @@ label {
 .popup {
   width: 90vw;
   height: 90vh;
+  padding: 20px;
   position: fixed;
   top: 50%;
   left: 50%;
@@ -140,4 +229,33 @@ label {
   background-color: var(--bg);
   border: 2px solid var(--accent);
   border-radius: 100px;
+}
+
+.userMsgContainer {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  margin-right: 10px;
+}
+
+.aiMsgContainer {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+  margin-left: 10px;
+  padding: 10px;
+}
+
+.userMsg,
+.aiMsg {
+  background-color: var(--submain);
+  border: 2px solid var(--border);
+  color: var(--sub);
+  border-radius: 15px;
+  max-width: 40vw;
+  padding: 10px;
 }

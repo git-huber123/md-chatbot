@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+  <head>
+    <title>AI MD Chatbot</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="header">
+      <div class="flex row">
+        <label for="password" id="passwordLabel">Password: </label>
+        <input id="password" />
+      </div>
+
+      <button id="changeTheme">Change Theme</button>
+      <button style="display: none" id="initBtn">Re-scan folders (required)</button>
+      <button id="pickInputFolder">Pick Input Folder</button>
+      <button id="pickOutputFolder">Pick Output Folder</button>
+      <button id="openArchivePopup">Open Archive Folder</button>
+      <button id="censorFiles">Censor Files</button>
+      <button id="summarizeFiles">Summarize Files</button>
+      <button id="censorAndSummarizeFiles" class="accentHover">Censor & Summarize Files</button>
+      <p id="censoringStatus"></p>
+    </div>
+    <div id="text-main">
+      <div id="chat-list" class="main flex">
+        <div id="updateSidebarBtnWrapper">
+          <button id="updateSidebarBtn"><</button>
+        </div>
+      </div>
+      <div id="chat-main-and-input-holder">
+        <div class="main" id="chat-main"></div>
+        <div id="chat-input-wrapper">
+          <textarea id="chat-input" placeholder="Type a message here..."></textarea>
+          <button id="sendMessage">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="themePopup" class="popup"></div>
+    <div id="approvalPopup" class="popup flex column">
+      <h2>The AI wants to read this file.</h2>
+      <h4 id="approvalPopupDate"></h4>
+      <div id="approvalPopupContent"></div>
+      <button id="approvalPopupApproveBtn">Approve</button>
+      <button id="approvalPopupRejectBtn">Reject</button>
+    </div>
+    <div id="archivePopup" class="popup flex column">
+      <h1>View all archived chats</h1>
+      <div id="archivePopupChatContainer"></div>
+      <button id="closeArchivePopup">Back</button>
+    </div>
+
+    <div id="chatOptionsMenu">
+      <h2 id="chatOptionsName"></h2>
+      <button id="archiveChatBtn">Archive chat</button>
+    </div>
+    <script type="module" src="script.js"></script>
+  </body>
+</html>

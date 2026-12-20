@@ -912,12 +912,12 @@ function scrollToBottomInChatPage() {
 function createChatDiv(uuid) {
   if (!uuid) return;
   const cd = make("div");
-  cd.innerHTML = renderChat(uuid);
-  scrollToBottomInChatPage();
   cd.id = "chat-page-" + uuid;
+  scrollToBottomInChatPage();
   cd.classList.add("chat-page", "flex", "column");
   cd.dataset.uuid = uuid;
   get("chat-main").append(cd);
+  renderChat(uuid);
 }
 
 function renderChat(uuid) {
@@ -943,11 +943,28 @@ function renderChat(uuid) {
           aiContent = aiContent.replaceAll(`[${type}_${data.number}]`, data.original);
         }
       }
+
       console.log("new ai content", aiContent);
       html += aiContent;
     }
   }
-  return html;
+
+  // regex is mine, the (match) function is ai
+  html = html.replaceAll(/\b\d{4}-\d{2}-\d{2}\b/g, (match) => {
+    return `<span class="interactiveDateLink interactiveDateLinkFor${uuid}" data-uuid="${uuid}" data-date="${shiftDate(match, 0, -dayShift)}">${shiftDate(match, 0, -dayShift)}</span>`;
+  });
+  get("chat-page-" + uuid).innerHTML = html;
+  scrollToBottomInChatPage();
+
+  document.querySelectorAll(".interactiveDateLink").forEach((v) => {
+    v.addEventListener("click", (e) => {
+      const date = e.currentTarget.dataset.date;
+      showPopup("interactiveEntry");
+      console.log(inputContents.files[date + ".md"]);
+      get("interactiveEntryContent").innerHTML = renderMD(inputContents.files[date + ".md"].content.replace('---\nreviewed: "true"\n---', ""));
+      get("interactiveEntryTitle").textContent = date;
+    });
+  });
 }
 
 let activeChat = "newChat";
@@ -1048,6 +1065,10 @@ async function sendMessage() {
   const msg = input.value;
   input.value = "";
 
+  const getSummaries = async () => {
+    return ((await readSettings("summaries", "SUMMARIES.JSON")) ?? []).join("\n");
+  };
+
   if (activeChat === "newChat") {
     const uuid = crypto.randomUUID();
     chatMap[uuid] = {
@@ -1063,7 +1084,7 @@ async function sendMessage() {
     };
     activeChat = uuid;
     console.log(await readSettings("summaries", "SUMMARIES.JSON"));
-    const resAwait = server({ models: MODELS_TO_USE, messages: [{ role: "user", content: msg }], summaries: JSON.stringify(await readSettings("summaries", "SUMMARIES.JSON")) }, 3);
+    const resAwait = server({ models: MODELS_TO_USE, messages: [{ role: "user", content: msg }], summaries: await getSummaries() }, 3);
     const nameDescAwait = server({ models: MODELS_TO_USE, prompt: msg }, 4);
     chatMap[uuid].content.push({ role: "assistant", content: "Thinking..." });
     createChatDiv(uuid);
@@ -1079,9 +1100,9 @@ async function sendMessage() {
       chatMap[uuid].content.pop(); // remove the Thinking... thing
       chatMap[uuid].content.push({ role: "assistant", content: res.content, tool_calls: res.tool_calls });
       chatMap[uuid].content.push(...(await handleToolCalls(res.tool_calls))); // push all data from the tool calls, and if rejected push nothing, obv
-      const newResAwait = server({ models: MODELS_TO_USE, messages: chatMap[uuid].content, summaries: JSON.stringify(await readSettings("summaries", "SUMMARIES.JSON")) }, 3);
+      const newResAwait = server({ models: MODELS_TO_USE, messages: chatMap[uuid].content, summaries: await getSummaries() }, 3);
       chatMap[uuid].content.push({ role: "assistant", content: "Thinking..." }); // new Thinking...
-      get("chat-page-" + uuid).innerHTML = renderChat(uuid);
+      renderChat(uuid);
       scrollToBottomInChatPage();
 
       const newRes = await newResAwait;
@@ -1092,13 +1113,13 @@ async function sendMessage() {
     }
 
     await saveChats();
-    get("chat-page-" + uuid).innerHTML = renderChat(uuid);
+    renderChat(uuid);
     scrollToBottomInChatPage();
   } else {
     chatMap[activeChat].content.push({ role: "user", content: msg });
-    const resAwait = server({ models: MODELS_TO_USE, messages: chatMap[activeChat].content, summaries: JSON.stringify(await readSettings("summaries", "SUMMARIES.JSON")) }, 3);
+    const resAwait = server({ models: MODELS_TO_USE, messages: chatMap[activeChat].content, summaries: await getSummaries() }, 3);
     chatMap[activeChat].content.push({ role: "assistant", content: "Thinking..." });
-    get("chat-page-" + activeChat).innerHTML = renderChat(activeChat);
+    renderChat(activeChat);
     scrollToBottomInChatPage();
 
     const res = await resAwait;
@@ -1106,9 +1127,9 @@ async function sendMessage() {
       chatMap[activeChat].content.pop(); // remove the Thinking... thing
       chatMap[activeChat].content.push({ role: "assistant", content: res.content, tool_calls: res.tool_calls });
       chatMap[activeChat].content.push(...(await handleToolCalls(res.tool_calls))); // push all data from the tool calls, and if rejected push nothing, obv
-      const newResAwait = server({ models: MODELS_TO_USE, messages: chatMap[activeChat].content, summaries: JSON.stringify(await readSettings("summaries", "SUMMARIES.JSON")) }, 3);
+      const newResAwait = server({ models: MODELS_TO_USE, messages: chatMap[activeChat].content, summaries: await getSummaries() }, 3);
       chatMap[activeChat].content.push({ role: "assistant", content: "Thinking..." }); // new Thinking...
-      get("chat-page-" + activeChat).innerHTML = renderChat(activeChat);
+      renderChat(activeChat);
       scrollToBottomInChatPage();
 
       const newRes = await newResAwait;
@@ -1118,7 +1139,7 @@ async function sendMessage() {
       chatMap[activeChat].content[chatMap[activeChat].content.length - 1] = { role: "assistant", content: res.content };
     }
     await saveChats();
-    get("chat-page-" + activeChat).innerHTML = renderChat(activeChat);
+    renderChat(activeChat);
     scrollToBottomInChatPage();
   }
 }
@@ -1189,12 +1210,13 @@ async function renderArchivePopup() {
   for (const file of Object.values(archiveContents.files)) {
     console.log(file);
     const content = JSON.parse(file.content);
-    const name = content.name;
-    const desc = content.description;
+    console.log(content);
+    const name = content.name ?? "No name";
+    const desc = content.description ?? "No description";
     const uuid = content.uuid;
     container.insertAdjacentHTML(
       "beforeend",
-      `<div id="archivePopupChatDivFor${uuid}" class="archivePopupChatDiv"><h2>${name}</h2><p>${desc}</p><button id="buttonToUnarchive${uuid}">Restore</button></div>`,
+      `<div id="archivePopupChatDivFor${uuid}" style="width: 50vw; padding: 10px;" class="archivePopupChatDiv"><h2>${name}</h2><p>${desc}</p><button id="buttonToUnarchive${uuid}">Restore</button></div>`,
     );
     const btn = get("buttonToUnarchive" + uuid);
     btn.addEventListener("click", async () => {
@@ -1246,6 +1268,7 @@ function setupEventListeners() {
     },
     { id: "closeArchivePopup", f: closePopup },
     { id: "password", f: checkPassword, t: "input" },
+    { id: "closeInteractiveEntryPopup", f: closePopup },
   ];
 
   for (const e of eventListeners) {
